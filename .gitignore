@@ -22,3 +22,57 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# SECURITY: Environment variables and secrets
+.env
+.env.local
+.env.development
+.env.production
+.env.test
+*.env
+
+# SECURITY: Database files
+*.db
+*.sqlite
+*.sqlite3
+turklawai_production.db
+
+# SECURITY: Credentials and keys
+*.pem
+*.key
+*.cert
+*.p12
+credentials.json
+service-account.json
+
+# SECURITY: Temporary files that may contain sensitive data
+*.tmp
+*.temp
+temp/
+tmp/
+
+# Python cache and compiled files
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+downloads/
+eggs/
+.eggs/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual environments
+venv/
+ENV/
+env/
+.venv

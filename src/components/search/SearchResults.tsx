@@ -375,11 +375,21 @@ export const SearchResults = ({
                           \u0130lgili B\u00f6l\u00fcmler
                         </div>
                         <div className="space-y-1">
-                          {result.highlights.slice(0, 2).map((highlight, idx) => (
-                            <div key={idx} className="text-sm text-muted-foreground bg-secondary/50 px-2 py-1 rounded line-clamp-2">
-                              <span dangerouslySetInnerHTML={{ __html: highlight }} />
-                            </div>
-                          ))}
+                          {result.highlights.slice(0, 2).map((highlight, idx) => {
+                            // SECURITY: Strip HTML tags to prevent XSS attacks
+                            const sanitizeText = (html: string) => {
+                              const text = html.replace(/<[^>]*>/g, '');
+                              const textarea = document.createElement('textarea');
+                              textarea.innerHTML = text;
+                              return textarea.value;
+                            };
+
+                            return (
+                              <div key={idx} className="text-sm text-muted-foreground bg-secondary/50 px-2 py-1 rounded line-clamp-2">
+                                {sanitizeText(highlight)}
+                              </div>
+                            );
+                          })}
                         </div>
                       </div>
                     )}

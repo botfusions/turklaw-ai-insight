@@ -6,16 +6,37 @@
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 
-const JWT_SECRET = process.env.JWT_SECRET_KEY || 'turklawai-super-secret-jwt-key-2025-production-ready-authentication-system-v2';
+// SECURITY: JWT_SECRET_KEY must be set in environment variables
+const JWT_SECRET = process.env.JWT_SECRET_KEY;
+if (!JWT_SECRET) {
+  console.error('🚨 SECURITY ERROR: JWT_SECRET_KEY environment variable is not set!');
+  throw new Error('JWT_SECRET_KEY environment variable is required for security');
+}
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+// SECURITY: Configure CORS - restrict to your frontend domain in production
+const ALLOWED_ORIGINS = process.env.ALLOWED_ORIGINS ?
+  process.env.ALLOWED_ORIGINS.split(',') :
+  ['http://localhost:3000', 'http://localhost:5173'];
+
+const getCorsHeaders = (origin) => {
+  const isAllowed = ALLOWED_ORIGINS.includes(origin) || process.env.NODE_ENV === 'development';
+  return {
+    'Access-Control-Allow-Origin': isAllowed ? origin : ALLOWED_ORIGINS[0],
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Credentials': 'true',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'X-XSS-Protection': '1; mode=block',
+    'Strict-Transport-Security': 'max-age=31536000; includeSubDomains'
+  };
 };
 
-// Hardcoded admin user (password: TurkLawAI2025!)
-const ADMIN_HASH = '$2a$10$zKrWBQ3G8UvV8.Md8WvbIeYFGxXGGXG8UvV8.Md8WvbIeYFGxXGGXG'; // Will generate this
+const corsHeaders = getCorsHeaders('*'); // Default fallback
+
+// SECURITY: Admin credentials must be set via environment variables
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'admin@turklawai.com';
+const ADMIN_PASSWORD_HASH = process.env.ADMIN_PASSWORD_HASH; // Pre-hashed password for security
 
 const createToken = (user) => {
   return jwt.sign(
@@ -24,7 +45,7 @@ const createToken = (user) => {
       email: user.email
     },
     JWT_SECRET,
-    { expiresIn: '24h' }
+    { expiresIn: '8h' } // Reduced from 24h for better security
   );
 };
 
@@ -121,7 +142,7 @@ exports.handler = async (event, context) => {
 
     if (httpMethod === 'POST' && endpoint === 'login') {
       const { email, password } = parsedBody;
-      
+
       if (!email || !password) {
         return {
           statusCode: 400,
@@ -130,29 +151,43 @@ exports.handler = async (event, context) => {
         };
       }
 
-      // Check hardcoded admin - multiple password options for testing
-      if (email === 'admin@turklawai.com' && (password === 'TurkLawAI2025!' || password === 'admin123' || password === 'TurkLawAI2025')) {
-        const user = {
-          id: 1,
-          email: 'admin@turklawai.com',
-          full_name: 'TurkLawAI Admin',
-          plan: 'premium'
-        };
+      // SECURITY: Secure admin authentication with bcrypt
+      if (email === ADMIN_EMAIL && ADMIN_PASSWORD_HASH) {
+        try {
+          const isValidPassword = await bcrypt.compare(password, ADMIN_PASSWORD_HASH);
 
-        const token = createToken(user);
+          if (isValidPassword) {
+            const user = {
+              id: 1,
+              email: ADMIN_EMAIL,
+              full_name: 'TurkLawAI Admin',
+              plan: 'premium'
+            };
 
-        return {
-          statusCode: 200,
-          headers: corsHeaders,
-          body: JSON.stringify({
-            success: true,
-            message: 'Login successful',
-            user: user,
-            token: token
-          })
-        };
+            const token = createToken(user);
+
+            return {
+              statusCode: 200,
+              headers: corsHeaders,
+              body: JSON.stringify({
+                success: true,
+                message: 'Login successful',
+                user: user,
+                token: token
+              })
+            };
+          }
+        } catch (bcryptError) {
+          console.error('❌ Password verification error:', bcryptError);
+          return {
+            statusCode: 500,
+            headers: corsHeaders,
+            body: JSON.stringify({ success: false, message: 'Authentication error' })
+          };
+        }
       }
 
+      // Generic error message to prevent user enumeration
       return {
         statusCode: 401,
         headers: corsHeaders,

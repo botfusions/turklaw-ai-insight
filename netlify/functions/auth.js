@@ -9,8 +9,13 @@ const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
 
 // JWT Configuration
-const JWT_SECRET = process.env.JWT_SECRET_KEY || 'turklawai-super-secret-jwt-key-2025-production-ready-authentication-system-v2';
-const JWT_EXPIRES_IN = '24h';
+// SECURITY: JWT_SECRET_KEY must be set in environment variables
+const JWT_SECRET = process.env.JWT_SECRET_KEY;
+if (!JWT_SECRET) {
+  console.error('🚨 SECURITY ERROR: JWT_SECRET_KEY environment variable is not set!');
+  throw new Error('JWT_SECRET_KEY environment variable is required for security');
+}
+const JWT_EXPIRES_IN = '8h'; // Reduced from 24h for better security
 
 // Database path - Use /tmp for Netlify Functions
 const DB_PATH = process.env.NETLIFY ? '/tmp/turklawai.db' : path.join(process.cwd(), 'turklawai_production.db');
@@ -63,13 +68,19 @@ const initDB = () => {
             }
             
             if (!row) {
-              // Create admin user
-              bcrypt.hash('TurkLawAI2025!', 10, (hashErr, hash) => {
+              // Create admin user with password from environment variable
+              const adminPassword = process.env.ADMIN_DEFAULT_PASSWORD;
+              if (!adminPassword) {
+                console.error('❌ ADMIN_DEFAULT_PASSWORD not set, skipping admin creation');
+                return resolve(db);
+              }
+
+              bcrypt.hash(adminPassword, 12, (hashErr, hash) => {
                 if (hashErr) {
                   console.error('❌ Hash error:', hashErr);
                   return resolve(db); // Continue even if admin creation fails
                 }
-                
+
                 db.run(
                   'INSERT INTO users (email, password_hash, full_name, plan) VALUES (?, ?, ?, ?)',
                   'admin@turklawai.com', hash, 'TurkLawAI Admin', 'premium',
@@ -116,11 +127,26 @@ const verifyToken = (token) => {
   }
 };
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+// SECURITY: Configure CORS - restrict to your frontend domain in production
+const ALLOWED_ORIGINS = process.env.ALLOWED_ORIGINS ?
+  process.env.ALLOWED_ORIGINS.split(',') :
+  ['http://localhost:3000', 'http://localhost:5173'];
+
+const getCorsHeaders = (origin) => {
+  const isAllowed = ALLOWED_ORIGINS.includes(origin) || process.env.NODE_ENV === 'development';
+  return {
+    'Access-Control-Allow-Origin': isAllowed ? origin : ALLOWED_ORIGINS[0],
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Credentials': 'true',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'X-XSS-Protection': '1; mode=block',
+    'Strict-Transport-Security': 'max-age=31536000; includeSubDomains'
+  };
 };
+
+const corsHeaders = getCorsHeaders('*'); // Default fallback
 
 // Main handler
 exports.handler = async (event, context) => {
@@ -292,11 +318,29 @@ const handleRegister = async ({ email, password, full_name = '' }) => {
       };
     }
 
-    if (password.length < 6) {
+    // Strong password validation
+    if (password.length < 12) {
       return {
         statusCode: 400,
         headers: corsHeaders,
-        body: JSON.stringify({ success: false, message: 'Password must be at least 6 characters' })
+        body: JSON.stringify({ success: false, message: 'Password must be at least 12 characters' })
+      };
+    }
+
+    // Password complexity check
+    const hasUpperCase = /[A-Z]/.test(password);
+    const hasLowerCase = /[a-z]/.test(password);
+    const hasNumbers = /\d/.test(password);
+    const hasSpecialChar = /[!@#$%^&*(),.?":{}|<>]/.test(password);
+
+    if (!hasUpperCase || !hasLowerCase || !hasNumbers || !hasSpecialChar) {
+      return {
+        statusCode: 400,
+        headers: corsHeaders,
+        body: JSON.stringify({
+          success: false,
+          message: 'Password must contain uppercase, lowercase, numbers, and special characters'
+        })
       };
     }
 

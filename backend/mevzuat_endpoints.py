@@ -52,48 +52,79 @@ class ArticleContentResponse(BaseModel):
     content: str
     markdown_content: str
 
+# SECURITY: Whitelist of allowed MCP tools to prevent code injection
+ALLOWED_MCP_TOOLS = {
+    'search_mevzuat',
+    'get_mevzuat_article_tree',
+    'get_mevzuat_article_content'
+}
+
 # Helper function to call MCP tools
 async def call_mcp_tool(tool_name: str, parameters: dict) -> dict:
     """Call Mevzuat MCP tool via command line interface"""
     try:
+        # SECURITY: Validate tool_name against whitelist to prevent code injection
+        if tool_name not in ALLOWED_MCP_TOOLS:
+            raise HTTPException(status_code=400, detail=f"Invalid tool name: {tool_name}")
+
+        # SECURITY: Validate and sanitize parameters
+        if not isinstance(parameters, dict):
+            raise HTTPException(status_code=400, detail="Parameters must be a dictionary")
+
         # Create temporary file with parameters
         with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
             json.dump(parameters, f)
             temp_file = f.name
-        
-        # Call the MCP tool
-        cmd = ["python", "-c", f"""
+
+        # SECURITY: Use parameterized script file instead of inline code with f-string
+        # This prevents code injection via tool_name parameter
+        script_content = f"""
 import sys
 import json
 sys.path.append('.')
 
-# Import the specific MCP function based on tool name
-tool_map = {{
-    'search_mevzuat': 'from mcp__mevzuat_mcp__search_mevzuat import mcp__mevzuat_mcp__search_mevzuat as tool_func',
-    'get_mevzuat_article_tree': 'from mcp__mevzuat_mcp__get_mevzuat_article_tree import mcp__mevzuat_mcp__get_mevzuat_article_tree as tool_func',
-    'get_mevzuat_article_content': 'from mcp__mevzuat_mcp__get_mevzuat_article_content import mcp__mevzuat_mcp__get_mevzuat_article_content as tool_func'
-}}
+# Hardcoded tool map - no dynamic code execution
+TOOL_NAME = {json.dumps(tool_name)}
+
+if TOOL_NAME == 'search_mevzuat':
+    from mcp__mevzuat_mcp__search_mevzuat import mcp__mevzuat_mcp__search_mevzuat as tool_func
+elif TOOL_NAME == 'get_mevzuat_article_tree':
+    from mcp__mevzuat_mcp__get_mevzuat_article_tree import mcp__mevzuat_mcp__get_mevzuat_article_tree as tool_func
+elif TOOL_NAME == 'get_mevzuat_article_content':
+    from mcp__mevzuat_mcp__get_mevzuat_article_content import mcp__mevzuat_mcp__get_mevzuat_article_content as tool_func
+else:
+    raise ValueError(f"Unknown tool: {{TOOL_NAME}}")
 
 # Load parameters
-with open('{temp_file}', 'r', encoding='utf-8') as f:
+with open({json.dumps(temp_file)}, 'r', encoding='utf-8') as f:
     params = json.load(f)
 
 # Execute the function
-exec(tool_map.get('{tool_name}', 'raise ValueError("Unknown tool")'))
 result = tool_func(**params)
 print(json.dumps(result, ensure_ascii=False, indent=2))
-"""]
-        
-        result = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8')
-        
-        # Clean up temp file
-        os.unlink(temp_file)
-        
-        if result.returncode != 0:
-            raise HTTPException(status_code=500, detail=f"MCP tool error: {result.stderr}")
-        
-        return json.loads(result.stdout)
-    
+"""
+
+        # Write script to temporary file
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.py', delete=False) as script_file:
+            script_file.write(script_content)
+            script_path = script_file.name
+
+        try:
+            # Execute the script file instead of inline code
+            cmd = ["python", script_path]
+            result = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', timeout=30)
+
+            if result.returncode != 0:
+                raise HTTPException(status_code=500, detail=f"MCP tool error: {result.stderr}")
+
+            return json.loads(result.stdout)
+        finally:
+            # Clean up temp files
+            os.unlink(temp_file)
+            os.unlink(script_path)
+
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error calling MCP tool: {str(e)}")
 

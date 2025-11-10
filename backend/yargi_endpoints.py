@@ -124,64 +124,100 @@ class SearchBddkRequest(BaseModel):
     keywords: str = Field(..., description="Search keywords")
     page: int = Field(default=1, ge=1, description="Page number")
 
+# SECURITY: Whitelist of allowed MCP tools to prevent code injection
+ALLOWED_YARGI_MCP_TOOLS = {
+    'check_government_servers_health',
+    'search_bedesten_unified', 'get_bedesten_document_markdown',
+    'search_emsal_detailed_decisions', 'get_emsal_document_markdown',
+    'search_anayasa_unified', 'get_anayasa_document_unified',
+    'search_uyusmazlik_decisions', 'get_uyusmazlik_document_markdown_from_url',
+    'search_kik_decisions', 'get_kik_document_markdown',
+    'search_rekabet_kurumu_decisions', 'get_rekabet_kurumu_document',
+    'search_sayistay_unified', 'get_sayistay_document_unified',
+    'search_kvkk_decisions', 'get_kvkk_document_markdown',
+    'search_bddk_decisions', 'get_bddk_document_markdown'
+}
+
 # Helper function to call MCP tools
 async def call_mcp_tool(tool_name: str, parameters: dict) -> dict:
     """Call MCP tool via command line interface"""
     try:
+        # SECURITY: Validate tool_name against whitelist to prevent code injection
+        if tool_name not in ALLOWED_YARGI_MCP_TOOLS:
+            raise HTTPException(status_code=400, detail=f"Invalid tool name: {tool_name}")
+
+        # SECURITY: Validate and sanitize parameters
+        if not isinstance(parameters, dict):
+            raise HTTPException(status_code=400, detail="Parameters must be a dictionary")
+
         # Create temporary file with parameters
         with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:
             json.dump(parameters, f)
             temp_file = f.name
-        
-        # Call the MCP tool
-        cmd = ["python", "-c", f"""
+
+        # SECURITY: Build safe script without exec() and f-string interpolation
+        tool_imports = {
+            'check_government_servers_health': 'from mcp__yargi_mcp__check_government_servers_health import mcp__yargi_mcp__check_government_servers_health as tool_func',
+            'search_bedesten_unified': 'from mcp__yargi_mcp__search_bedesten_unified import mcp__yargi_mcp__search_bedesten_unified as tool_func',
+            'get_bedesten_document_markdown': 'from mcp__yargi_mcp__get_bedesten_document_markdown import mcp__yargi_mcp__get_bedesten_document_markdown as tool_func',
+            'search_emsal_detailed_decisions': 'from mcp__yargi_mcp__search_emsal_detailed_decisions import mcp__yargi_mcp__search_emsal_detailed_decisions as tool_func',
+            'get_emsal_document_markdown': 'from mcp__yargi_mcp__get_emsal_document_markdown import mcp__yargi_mcp__get_emsal_document_markdown as tool_func',
+            'search_anayasa_unified': 'from mcp__yargi_mcp__search_anayasa_unified import mcp__yargi_mcp__search_anayasa_unified as tool_func',
+            'get_anayasa_document_unified': 'from mcp__yargi_mcp__get_anayasa_document_unified import mcp__yargi_mcp__get_anayasa_document_unified as tool_func',
+            'search_uyusmazlik_decisions': 'from mcp__yargi_mcp__search_uyusmazlik_decisions import mcp__yargi_mcp__search_uyusmazlik_decisions as tool_func',
+            'get_uyusmazlik_document_markdown_from_url': 'from mcp__yargi_mcp__get_uyusmazlik_document_markdown_from_url import mcp__yargi_mcp__get_uyusmazlik_document_markdown_from_url as tool_func',
+            'search_kik_decisions': 'from mcp__yargi_mcp__search_kik_decisions import mcp__yargi_mcp__search_kik_decisions as tool_func',
+            'get_kik_document_markdown': 'from mcp__yargi_mcp__get_kik_document_markdown import mcp__yargi_mcp__get_kik_document_markdown as tool_func',
+            'search_rekabet_kurumu_decisions': 'from mcp__yargi_mcp__search_rekabet_kurumu_decisions import mcp__yargi_mcp__search_rekabet_kurumu_decisions as tool_func',
+            'get_rekabet_kurumu_document': 'from mcp__yargi_mcp__get_rekabet_kurumu_document import mcp__yargi_mcp__get_rekabet_kurumu_document as tool_func',
+            'search_sayistay_unified': 'from mcp__yargi_mcp__search_sayistay_unified import mcp__yargi_mcp__search_sayistay_unified as tool_func',
+            'get_sayistay_document_unified': 'from mcp__yargi_mcp__get_sayistay_document_unified import mcp__yargi_mcp__get_sayistay_document_unified as tool_func',
+            'search_kvkk_decisions': 'from mcp__yargi_mcp__search_kvkk_decisions import mcp__yargi_mcp__search_kvkk_decisions as tool_func',
+            'get_kvkk_document_markdown': 'from mcp__yargi_mcp__get_kvkk_document_markdown import mcp__yargi_mcp__get_kvkk_document_markdown as tool_func',
+            'search_bddk_decisions': 'from mcp__yargi_mcp__search_bddk_decisions import mcp__yargi_mcp__search_bddk_decisions as tool_func',
+            'get_bddk_document_markdown': 'from mcp__yargi_mcp__get_bddk_document_markdown import mcp__yargi_mcp__get_bddk_document_markdown as tool_func',
+        }
+
+        import_statement = tool_imports[tool_name]
+
+        script_content = f"""
 import sys
 import json
 sys.path.append('.')
 
-# Import the specific MCP function based on tool name
-tool_map = {{
-    'check_government_servers_health': 'from mcp__yargi_mcp__check_government_servers_health import mcp__yargi_mcp__check_government_servers_health as tool_func',
-    'search_bedesten_unified': 'from mcp__yargi_mcp__search_bedesten_unified import mcp__yargi_mcp__search_bedesten_unified as tool_func',
-    'get_bedesten_document_markdown': 'from mcp__yargi_mcp__get_bedesten_document_markdown import mcp__yargi_mcp__get_bedesten_document_markdown as tool_func',
-    'search_emsal_detailed_decisions': 'from mcp__yargi_mcp__search_emsal_detailed_decisions import mcp__yargi_mcp__search_emsal_detailed_decisions as tool_func',
-    'get_emsal_document_markdown': 'from mcp__yargi_mcp__get_emsal_document_markdown import mcp__yargi_mcp__get_emsal_document_markdown as tool_func',
-    'search_anayasa_unified': 'from mcp__yargi_mcp__search_anayasa_unified import mcp__yargi_mcp__search_anayasa_unified as tool_func',
-    'get_anayasa_document_unified': 'from mcp__yargi_mcp__get_anayasa_document_unified import mcp__yargi_mcp__get_anayasa_document_unified as tool_func',
-    'search_uyusmazlik_decisions': 'from mcp__yargi_mcp__search_uyusmazlik_decisions import mcp__yargi_mcp__search_uyusmazlik_decisions as tool_func',
-    'get_uyusmazlik_document_markdown_from_url': 'from mcp__yargi_mcp__get_uyusmazlik_document_markdown_from_url import mcp__yargi_mcp__get_uyusmazlik_document_markdown_from_url as tool_func',
-    'search_kik_decisions': 'from mcp__yargi_mcp__search_kik_decisions import mcp__yargi_mcp__search_kik_decisions as tool_func',
-    'get_kik_document_markdown': 'from mcp__yargi_mcp__get_kik_document_markdown import mcp__yargi_mcp__get_kik_document_markdown as tool_func',
-    'search_rekabet_kurumu_decisions': 'from mcp__yargi_mcp__search_rekabet_kurumu_decisions import mcp__yargi_mcp__search_rekabet_kurumu_decisions as tool_func',
-    'get_rekabet_kurumu_document': 'from mcp__yargi_mcp__get_rekabet_kurumu_document import mcp__yargi_mcp__get_rekabet_kurumu_document as tool_func',
-    'search_sayistay_unified': 'from mcp__yargi_mcp__search_sayistay_unified import mcp__yargi_mcp__search_sayistay_unified as tool_func',
-    'get_sayistay_document_unified': 'from mcp__yargi_mcp__get_sayistay_document_unified import mcp__yargi_mcp__get_sayistay_document_unified as tool_func',
-    'search_kvkk_decisions': 'from mcp__yargi_mcp__search_kvkk_decisions import mcp__yargi_mcp__search_kvkk_decisions as tool_func',
-    'get_kvkk_document_markdown': 'from mcp__yargi_mcp__get_kvkk_document_markdown import mcp__yargi_mcp__get_kvkk_document_markdown as tool_func',
-    'search_bddk_decisions': 'from mcp__yargi_mcp__search_bddk_decisions import mcp__yargi_mcp__search_bddk_decisions as tool_func',
-    'get_bddk_document_markdown': 'from mcp__yargi_mcp__get_bddk_document_markdown import mcp__yargi_mcp__get_bddk_document_markdown as tool_func',
-}}
+# Safe import - no exec() used
+{import_statement}
 
 # Load parameters
-with open('{temp_file}', 'r', encoding='utf-8') as f:
+with open({json.dumps(temp_file)}, 'r', encoding='utf-8') as f:
     params = json.load(f)
 
 # Execute the function
-exec(tool_map.get('{tool_name}', 'raise ValueError("Unknown tool")'))
 result = tool_func(**params)
 print(json.dumps(result, ensure_ascii=False, indent=2))
-"""]
-        
-        result = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8')
-        
-        # Clean up temp file
-        os.unlink(temp_file)
-        
-        if result.returncode != 0:
-            raise HTTPException(status_code=500, detail=f"MCP tool error: {result.stderr}")
-        
-        return json.loads(result.stdout)
-    
+"""
+
+        # Write script to temporary file
+        with tempfile.NamedTemporaryFile(mode='w', suffix='.py', delete=False) as script_file:
+            script_file.write(script_content)
+            script_path = script_file.name
+
+        try:
+            # Execute the script file instead of inline code
+            cmd = ["python", script_path]
+            result = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', timeout=30)
+
+            if result.returncode != 0:
+                raise HTTPException(status_code=500, detail=f"MCP tool error: {result.stderr}")
+
+            return json.loads(result.stdout)
+        finally:
+            # Clean up temp files
+            os.unlink(temp_file)
+            os.unlink(script_path)
+
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error calling MCP tool: {str(e)}")
 
