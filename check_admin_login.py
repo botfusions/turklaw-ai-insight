@@ -14,7 +14,7 @@ def get_supabase_client():
     """Initialize Supabase client"""
     supabase_url = "https://supabase.turklawai.com"
     # Service key for admin operations (not anon key)
-    service_key = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJzdXBhYmFzZSIsImlhdCI6MTc1NjY1MTM4MCwiZXhwIjo0OTEyMzI0OTgwLCJyb2xlIjoic2VydmljZV9yb2xlIn0.x7YvP8C5F5vWL7qI9aabD4nZzp8cF5zI2mN3kP7T8E0"
+    service_key = "os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")"
     
     try:
         return create_client(supabase_url, service_key)
